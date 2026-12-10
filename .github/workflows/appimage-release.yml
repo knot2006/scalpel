@@ -1,0 +1,58 @@
+name: Linux AppImage Release
+
+on:
+  push:
+    tags:
+      - 'kde-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. kde-v1.0.8). Defaults to kde-v<package.json version>.'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release-appimage:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Linux native build deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+              libxcb1-dev libxtst-dev libxss-dev libxkbfile-dev \
+              libx11-dev libxext-dev libxrandr-dev libxinerama-dev \
+              libxcursor-dev libxi-dev libxkbcommon-dev libwayland-dev libwayland-bin libfuse2
+      - name: Install dependencies
+        run: npm ci
+      - name: Build
+        run: npm run build
+      - name: Build AppImage
+        run: npx electron-builder --linux AppImage --x64 --publish never
+      - name: Resolve release tag
+        id: meta
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          if [ "${{ github.event_name }}" = "push" ]; then
+            tag="${{ github.ref_name }}"
+          elif [ -n "${{ inputs.tag }}" ]; then
+            tag="${{ inputs.tag }}"
+          else
+            tag="kde-v${version}"
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Scalpel ${{ steps.meta.outputs.tag }} (KDE/Wayland)
+          generate_release_notes: true
+          prerelease: true
+          files: |
+            dist/Scalpel.AppImage
